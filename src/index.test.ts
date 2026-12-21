@@ -135,3 +135,19 @@ test("read and ls refused too: a clear error", async () => {
 	await flush();
 	assert.match((await request("one", "first", "take", held)).value.error, /tool policy does not let Better's helper read files/);
 });
+
+test("a chat model only its agent runtime serves: the result names the default model the helper ran on", async () => {
+	const { request, forks, flush, lifecycle } = setup();
+	const pending = request("one", "first", "start", { prompt: "draft" });
+	await flush();
+	lifecycle(String(forks[0].params.runId));
+	const started = await pending;
+	const held = { runId: started.value.runId, token: started.value.token };
+	const settled = reply(held.runId);
+	forks[0].settle({
+		...settled,
+		value: { ...settled.value, model: { provider: "cliproxy", model: "claude-opus-5-5" }, fallback: "runtime-only-chat-model" },
+	});
+	await flush();
+	assert.deepEqual((await request("one", "first", "take", held)).value, { improved: "Better.", fallbackModel: "cliproxy/claude-opus-5-5" });
+});

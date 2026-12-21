@@ -137,9 +137,11 @@ export default defineControlUiPlugin({
 				tokens.clear(sessionKey);
 				if (result.improved) {
 					// Replaces the draft at once as one undoable edit; with send, the composer then sends it.
-					const title = result.readOnly
+					const done = result.readOnly
 						? "Better rewrote your prompt read-only: this chat did not let it run commands"
 						: "Better rewrote your prompt";
+					// This chat's model runs only in its agent runtime (ACP), so the helper used the agent's default.
+					const title = result.fallbackModel ? `${done}. It used ${result.fallbackModel}, since this chat's model runs only in its agent runtime` : done;
 					await task.propose(result.improved, { title, insert: true, send: run.send });
 				} else if (!result.cancelled) {
 					task.fail(result.error ?? "The helper failed without an error message.");

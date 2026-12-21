@@ -9,8 +9,14 @@ const cases = [
 	{ send: false, readOnly: false, title: "Better rewrote your prompt" },
 	{ send: true, readOnly: false, title: "Better rewrote your prompt" },
 	{ send: false, readOnly: true, title: "Better rewrote your prompt read-only: this chat did not let it run commands" },
+	{
+		send: false,
+		readOnly: false,
+		fallbackModel: "cliproxy/claude-opus-5-5",
+		title: "Better rewrote your prompt. It used cliproxy/claude-opus-5-5, since this chat's model runs only in its agent runtime",
+	},
 ];
-for (const { send, readOnly, title } of cases) test(`composer: send=${send} readOnly=${readOnly}`, async () => {
+for (const { send, readOnly, fallbackModel, title } of cases as Array<{ send: boolean; readOnly: boolean; fallbackModel?: string; title: string }>) test(`composer: send=${send} readOnly=${readOnly} fallback=${fallbackModel ?? "none"}`, async () => {
 	const actions = new Map<string, ControlUiAction>();
 	const stored = new Map<string, string>();
 	const prior = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -27,7 +33,7 @@ for (const { send, readOnly, title } of cases) test(`composer: send=${send} read
 				if (p.op === "start") { assert.deepEqual(p.input, { prompt: "my draft", send }); return { ...receipt, startedAt: 1 }; }
 				assert.deepEqual(p.input, receipt);
 				if (p.op === "active") return { runId: receipt.runId, progress: { done: true, tools: [], toolCount: 0, failedCount: 0 } };
-				assert.equal(p.op, "take"); return { improved: "revised draft", ...(readOnly ? { readOnly } : {}) };
+				assert.equal(p.op, "take"); return { improved: "revised draft", ...(readOnly ? { readOnly } : {}), ...(fallbackModel ? { fallbackModel } : {}) };
 			},
 		};
 		await plugin.activate(host as never);

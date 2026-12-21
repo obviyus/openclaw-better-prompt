@@ -36,6 +36,18 @@ function failure(error: unknown): string {
 	return message.trim() || "The helper failed without an error message.";
 }
 
+/**
+ * OpenClaw (#229416) runs a fork on the agent's default model when the chat's model runs only in
+ * its agent runtime, and says so on the outcome. Read loosely: older hosts send neither field.
+ */
+function defaultModelFallback(outcome: object): string | undefined {
+	if (Reflect.get(outcome, "fallback") !== "runtime-only-chat-model") return undefined;
+	const model = Reflect.get(outcome, "model");
+	const provider = model && typeof model === "object" ? Reflect.get(model, "provider") : undefined;
+	const id = model && typeof model === "object" ? Reflect.get(model, "model") : undefined;
+	return typeof provider === "string" && typeof id === "string" ? `${provider}/${id}` : undefined;
+}
+
 export default defineFeaturePlugin({
 	// No feature operations: those are session actions that need general write. The contract only
 	// gives `openclaw plugins build` the plugin's metadata; Better's one entry point is METHOD below.
@@ -110,7 +122,12 @@ export default defineFeaturePlugin({
 					}
 					if (!outcome.text?.trim()) return { error: "The helper finished without replying." };
 					try {
-						return { improved: parseMarkedPrompt(outcome.text), ...(readOnly ? { readOnly } : {}) };
+						const fallbackModel = defaultModelFallback(outcome);
+						return {
+							improved: parseMarkedPrompt(outcome.text),
+							...(readOnly ? { readOnly } : {}),
+							...(fallbackModel ? { fallbackModel } : {}),
+						};
 					} catch (error) {
 						return { error: `${failure(error)} The helper's whole reply was:\n\n${outcome.text}` };
 					}

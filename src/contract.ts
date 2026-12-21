@@ -26,6 +26,8 @@ export type Result = {
 	improved?: string;
 	/** The chat did not let this helper run `exec`, so it worked with `read` and `ls` only. */
 	readOnly?: boolean;
+	/** The chat's model runs only in its agent runtime (e.g. ACP), so the helper ran on the agent's default model, `provider/model`. */
+	fallbackModel?: string;
 	error?: string;
 	cancelled?: boolean;
 };
