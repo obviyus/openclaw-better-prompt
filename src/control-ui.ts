@@ -105,6 +105,8 @@ export default defineControlUiPlugin({
 					task.update({ summary: summary(progress), steps: steps(progress) });
 				});
 				if (task.signal.aborted) return;
+				// Accepted: leaving while this call is in flight loses the rewrite, since the Gateway has
+				// already handed it over. The original draft and its files stay in the composer.
 				const result = await client.invoke("take", { runId, token }, target);
 				tokens.clear(sessionKey);
 				if (result.improved) {
