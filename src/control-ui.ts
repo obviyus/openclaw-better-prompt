@@ -59,13 +59,6 @@ export default defineControlUiPlugin({
 	id: "better-prompt",
 	activate(host) {
 		// The helper runs in the Gateway, one per chat, so leaving the chat only retires the card.
-		// Coming back attaches to the same run: the card returns with its clock and tools, and a
-		// Better result that finished meanwhile is inserted then. "Better and send" does not wait for
-		// the return: this browser sends its result while you are on another page. With the tab
-		// closed, nothing runs here, so the result is inserted and sent when the chat opens again.
-		const away = new Map<string, AbortController>();
-		// What a send while away did, shown when its chat opens again.
-		const awayOutcomes = new Map<string, { sent: true } | { improved?: string; error: string }>();
 		const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 		async function follow(
@@ -79,22 +72,6 @@ export default defineControlUiPlugin({
 			}
 			const client = connect(actionHost);
 			const target = { sessionKey, agentId };
-			const outcome = prompt === undefined ? awayOutcomes.get(sessionKey) : undefined;
-			if (outcome) {
-				awayOutcomes.delete(sessionKey);
-				if ("sent" in outcome) {
-					// The draft this browser improved was sent; the composer starts empty, as after Enter.
-					composer.setDraft("");
-					return;
-				}
-				const task = composer.startTask({ title: "Improving your prompt" });
-				if (outcome.improved) {
-					await task.propose(outcome.improved, { title: `Not sent: ${outcome.error}`, insert: true });
-				} else {
-					task.fail(outcome.error);
-				}
-				return;
-			}
 			const held = tokens.get(sessionKey);
 			if (!held && prompt === undefined) return;
 			let run: Active = held ? await client.invoke("active", held, target) : {};
@@ -111,8 +88,6 @@ export default defineControlUiPlugin({
 			}
 			const runId = run.runId;
 			if (!runId || !token) return;
-			// Coming back takes over a send that was waiting while away.
-			away.get(sessionKey)?.abort();
 			// The host shows the card, the clock, Cancel and the pressed icon from here on.
 			const task = composer.startTask({ title: "Improving your prompt", startedAt: run.startedAt });
 			if (run.progress) task.update({ summary: summary(run.progress), steps: steps(run.progress) });
@@ -129,10 +104,9 @@ export default defineControlUiPlugin({
 				await waitForRun(client, target, receipt, task.signal, (progress) => {
 					task.update({ summary: summary(progress), steps: steps(progress) });
 				});
-				if (task.signal.aborted) {
-					if (signal.aborted && run.send) sendWhenDone(target, runId, token);
-					return;
-				}
+				if (task.signal.aborted) return;
+				// Accepted: leaving while this call is in flight loses the rewrite, since the Gateway has
+				// already handed it over. The original draft and its files stay in the composer.
 				const result = await client.invoke("take", { runId, token }, target);
 				tokens.clear(sessionKey);
 				if (result.improved) {
@@ -142,45 +116,20 @@ export default defineControlUiPlugin({
 						: "Better rewrote your prompt";
 					// This chat's model runs only in its agent runtime (ACP), so the helper used the agent's default.
 					const title = result.fallbackModel ? `${done}. It used ${result.fallbackModel}, since this chat's model runs only in its agent runtime` : done;
-					await task.propose(result.improved, { title, insert: true, send: run.send });
+					// Only the original composer knows which files were selected. Never send
+					// text alone in the background or assume a restored draft has the same files.
+					const resumedSend = run.send && prompt === undefined;
+					await task.propose(result.improved, {
+						title: resumedSend ? `${title}. Review attachments before sending` : title,
+						insert: true,
+						send: run.send && !resumedSend,
+					});
 				} else if (!result.cancelled) {
 					task.fail(result.error ?? "The helper failed without an error message.");
 				}
 			} catch (error) {
 				if (!task.signal.aborted) task.fail(message(error));
 			}
-		}
-
-		// Left the chat during "Better and send": send the result as the composer would, with the
-		// session's own model and effort, keyed by the run so the Gateway admits it once. This uses
-		// the plugin's own host: the chat action's host stops events and calls once the chat closes.
-		// Accepted: coming back in the moment between the take and the send can show a failed card
-		// while the send still lands.
-		function sendWhenDone(target: Target, runId: string, token: string) {
-			const { sessionKey } = target;
-			const client = connect(host);
-			const stop = new AbortController();
-			away.set(sessionKey, stop);
-			void waitForRun(client, target, { runId, token }, stop.signal)
-				.then(async () => {
-					if (stop.signal.aborted) return;
-					const result = await client.invoke("take", { runId, token }, target);
-					tokens.clear(sessionKey);
-					if (!result.improved) {
-						if (!result.cancelled) awayOutcomes.set(sessionKey, { error: result.error ?? "The helper failed without an error message." });
-						return;
-					}
-					try {
-						await host.request("chat.send", { ...target, message: result.improved, idempotencyKey: `${runId}:send` });
-						awayOutcomes.set(sessionKey, { sent: true });
-					} catch (error) {
-						awayOutcomes.set(sessionKey, { improved: result.improved, error: message(error) });
-					}
-				})
-				.catch((error: unknown) => awayOutcomes.set(sessionKey, { error: message(error) }))
-				.finally(() => {
-					if (away.get(sessionKey) === stop) away.delete(sessionKey);
-				});
 		}
 
 		// "Better and send" runs the same helper, then sends the result as Enter would.
