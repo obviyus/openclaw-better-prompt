@@ -10,7 +10,9 @@ sparkles, next to **+**; it waits until you have typed something). A helper read
 files and logs on a read-only copy of the chat while a card above the composer shows its tools.
 Then the deeper version of your request replaces your draft; **Undo** (or ⌘Z) brings your draft
 back. Nothing is sent until you press Enter. **Better and send** (the lightning bolt beside it)
-does the same and then sends the new prompt, as Enter would.
+does the same and then sends the new prompt, as Enter would. If you leave the chat or reload
+during the rewrite, it restores the result when you return instead of sending in the background.
+Check your attachments and press Enter to send.
 
 - **It reuses the chat's prompt cache.** The helper is a fork of the chat: it sends the chat's
   own system prompt, tool list, model and thinking level, then its task, so the provider serves
